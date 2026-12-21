@@ -9,7 +9,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import podcastBanner from '../assets/images/voice_podcast_banner_1797839412501.jpg';
-import { getVoiceById, VOICE_PERSONAS } from '../config/voices';
+import { getVoiceById, VOICE_CATEGORY_TABS, VOICE_PERSONAS } from '../config/voices';
 import type { DialogueLine } from '../types';
 
 interface DialogueStudioPageProps {
@@ -154,7 +154,7 @@ export function DialogueStudioPage({
               Podcast & Dialogue Studio
             </h1>
             <p className="text-sm text-zinc-300 max-w-xl">
-              Pair any two voices — Male, Female, Kids, Elder, Deep, or Funny — and generate a real two-person conversation.
+              Pair any two voices from {VOICE_PERSONAS.length} artists — Teacher, Professional, GF, Angry, Kids, Elder, Deep, or Funny!
             </p>
           </div>
 
@@ -187,11 +187,26 @@ export function DialogueStudioPage({
               onChange={(e) => onChangeSpeaker1(e.target.value)}
               className="w-full h-11 px-3.5 rounded-xl text-sm font-semibold bg-[#f6f5f2] dark:bg-zinc-950 border border-black/10 dark:border-white/10 text-[#111318] dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/70"
             >
-              {VOICE_PERSONAS.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} ({v.badgeLabel}) — {v.role}
-                </option>
-              ))}
+              {VOICE_CATEGORY_TABS.filter((t) => t.id !== 'all').map((tab) => {
+                const items = VOICE_PERSONAS.filter((v) => v.category === tab.id);
+                if (!items.length) return null;
+                return (
+                  <optgroup key={tab.id} label={`${tab.label} (${items.length})`}>
+                    {items.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({v.gender}) — {v.role}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
+              <optgroup label="Classic Male & Female">
+                {VOICE_PERSONAS.filter((v) => v.category === 'female' || v.category === 'male').map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.gender}) — {v.role}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
 
@@ -209,11 +224,26 @@ export function DialogueStudioPage({
               onChange={(e) => onChangeSpeaker2(e.target.value)}
               className="w-full h-11 px-3.5 rounded-xl text-sm font-semibold bg-[#f6f5f2] dark:bg-zinc-950 border border-black/10 dark:border-white/10 text-[#111318] dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/70"
             >
-              {VOICE_PERSONAS.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} ({v.badgeLabel}) — {v.role}
-                </option>
-              ))}
+              {VOICE_CATEGORY_TABS.filter((t) => t.id !== 'all').map((tab) => {
+                const items = VOICE_PERSONAS.filter((v) => v.category === tab.id);
+                if (!items.length) return null;
+                return (
+                  <optgroup key={tab.id} label={`${tab.label} (${items.length})`}>
+                    {items.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({v.gender}) — {v.role}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
+              <optgroup label="Classic Male & Female">
+                {VOICE_PERSONAS.filter((v) => v.category === 'female' || v.category === 'male').map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.gender}) — {v.role}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
         </div>

@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   Save,
+  Search,
   Sparkles,
   Trash2,
   Volume2,
@@ -46,8 +47,20 @@ interface VoiceStudioPageProps {
 
 const SAMPLE_SCRIPTS = [
   {
-    label: 'YouTube Intro',
-    text: 'Hello doston, swagat hai aapka ek naye aur dhamakedar video mein! Aaj hum jaanenge teen aisi powerful AI tricks jo aapka ghanton ka kaam sirf kuch hi minutes mein kar dengi. Toh bina waqt gawaye, chaliye shuru karte hain!',
+    label: 'Teacher Mode',
+    text: 'Bachon, dhyan se samjhiye — aaj hum ek bahut hi zaroori topic seekhenge. Apni notebook kholiye aur mere saath ek-ek step note kijiye.',
+  },
+  {
+    label: 'GF Mode',
+    text: 'Hey jaan, aaj itni der se baat kyun nahi ki? Tumhe pata hai na main subah se tumhare call ka wait kar rahi thi… ab jaldi se pyar se hello bolo!',
+  },
+  {
+    label: 'Angry Mode',
+    text: 'Bas bahut ho gaya! Har baar ek hi bahana mat banao — maine teen din pehle kaam diya tha aur abhi tak kuch nahi hua!',
+  },
+  {
+    label: 'Professional',
+    text: 'Thank you everyone for joining today. In this brief review, we will cover our growth milestones, operational wins, and key priorities for next quarter.',
   },
   {
     label: 'Funny',
@@ -60,10 +73,6 @@ const SAMPLE_SCRIPTS = [
   {
     label: 'Deep Trailer',
     text: 'Jab saare raaste band ho jaate hain… aur andhera har taraf chha jata hai… tab ek aisi awaaz uthti hai jo itihaas badal deti hai.',
-  },
-  {
-    label: 'Emotional',
-    text: 'Zindagi mein kuch log aise milte hain jo bina kuch kahe hi sab kuch samajh lete hain. Us baarish wali shaam bhi aisa hi hua tha — waqt tham gaya tha, aur sirf khamoshi sab kuch bayaan kar rahi thi.',
   },
 ];
 
@@ -92,6 +101,9 @@ export function VoiceStudioPage({
   onOpenVoices,
 }: VoiceStudioPageProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | VoiceCategory>('all');
+  const [genderFilter, setGenderFilter] = useState<'all' | 'female' | 'male'>('all');
+  const [voiceSearch, setVoiceSearch] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(28);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [copied, setCopied] = useState(false);
 
@@ -111,13 +123,23 @@ export function VoiceStudioPage({
 
   const selectedVoice = getVoiceById(project.voiceId);
 
-  const visibleVoices = useMemo(
-    () =>
-      categoryFilter === 'all'
-        ? VOICE_PERSONAS
-        : VOICE_PERSONAS.filter((v) => v.category === categoryFilter),
-    [categoryFilter]
-  );
+  const visibleVoices = useMemo(() => {
+    const q = voiceSearch.trim().toLowerCase();
+    return VOICE_PERSONAS.filter((v) => {
+      if (categoryFilter !== 'all' && v.category !== categoryFilter) return false;
+      if (genderFilter !== 'all' && v.gender !== genderFilter) return false;
+      if (!q) return true;
+      return (
+        v.name.toLowerCase().includes(q) ||
+        v.role.toLowerCase().includes(q) ||
+        v.tone.toLowerCase().includes(q) ||
+        v.badgeLabel.toLowerCase().includes(q)
+      );
+    });
+  }, [categoryFilter, genderFilter, voiceSearch]);
+
+  const displayedVoices = visibleVoices.slice(0, visibleLimit);
+  const remainingVoices = Math.max(0, visibleVoices.length - displayedVoices.length);
 
   const wordCount = useMemo(
     () => project.script.trim().split(/\s+/).filter(Boolean).length,
@@ -268,7 +290,7 @@ export function VoiceStudioPage({
               <span aria-hidden="true">·</span>
               <span>10 Languages</span>
               <span aria-hidden="true">·</span>
-              <span>14 Emotion Styles</span>
+              <span>{STYLE_PRESETS.length} Modes</span>
               <span aria-hidden="true">·</span>
               <span>24kHz WAV</span>
             </div>
@@ -276,7 +298,7 @@ export function VoiceStudioPage({
               Turn Any Script Into <span className="hero-gradient-text">Studio-Grade Voice.</span>
             </h1>
             <p className="text-sm text-zinc-300 max-w-xl leading-relaxed">
-              Natural Male, Female, Kids, Elder, Ultra-Deep, Funny & Emotional performances — ready to play and download in seconds.
+              Teacher, Professional, GF / Romantic, Angry, Funny, Emotional, Kids, Elder, Deep & Horror — ready to play and download in seconds.
             </p>
           </div>
 
@@ -619,7 +641,7 @@ export function VoiceStudioPage({
                   Voice Booth
                 </h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {VOICE_PERSONAS.length} artists · Male, Female, Kids, Elder & Special
+                  {VOICE_PERSONAS.length} artists · Teacher, Pro, GF, Angry, Kids & more
                 </p>
               </div>
               <button
@@ -631,8 +653,44 @@ export function VoiceStudioPage({
               </button>
             </div>
 
-            {/* Category Filter Tabs */}
-            <div className="flex flex-wrap gap-1.5">
+            {/* Quick Search + Gender Filter */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={voiceSearch}
+                  onChange={(e) => {
+                    setVoiceSearch(e.target.value);
+                    setVisibleLimit(28);
+                  }}
+                  placeholder="Search name, teacher, GF, angry..."
+                  className="w-full h-9 pl-8 pr-2.5 rounded-lg text-xs bg-[#f6f5f2] dark:bg-zinc-950 border border-black/10 dark:border-white/10 text-[#111318] dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60"
+                />
+              </div>
+              <div className="flex items-center bg-[#f6f5f2] dark:bg-zinc-950 p-0.5 rounded-lg border border-black/10 dark:border-white/10 shrink-0">
+                {(['all', 'female', 'male'] as const).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => {
+                      setGenderFilter(g);
+                      setVisibleLimit(28);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                      genderFilter === g
+                        ? 'bg-[#111318] text-white dark:bg-amber-500 dark:text-zinc-950'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {g === 'all' ? 'All' : g === 'female' ? 'F' : 'M'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Category Mode Filter Tabs */}
+            <div className="flex flex-wrap gap-1">
               {VOICE_CATEGORY_TABS.map((tab) => {
                 const count =
                   tab.id === 'all'
@@ -643,8 +701,11 @@ export function VoiceStudioPage({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setCategoryFilter(tab.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    onClick={() => {
+                      setCategoryFilter(tab.id);
+                      setVisibleLimit(28);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-[#111318] text-white dark:bg-amber-500 dark:text-zinc-950'
                         : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-[#111318] dark:hover:text-white'
@@ -658,8 +719,8 @@ export function VoiceStudioPage({
           </div>
 
           {/* Crisp Hairline-Separated Artist Rows */}
-          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] max-h-[600px] overflow-y-auto studio-scroll">
-            {visibleVoices.map((voice) => {
+          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] max-h-[580px] overflow-y-auto studio-scroll">
+            {displayedVoices.map((voice) => {
               const active = project.voiceId === voice.id;
               const locked = Boolean(voice.isPremium && !isPremium);
               const isPreviewing = previewingVoiceId === voice.id;
@@ -735,7 +796,24 @@ export function VoiceStudioPage({
                 </div>
               );
             })}
+            {displayedVoices.length === 0 && (
+              <div className="px-5 py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                No voices found. Try another name or mode.
+              </div>
+            )}
           </div>
+
+          {remainingVoices > 0 && (
+            <div className="p-3 border-t border-black/[0.07] dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + 36)}
+                className="w-full py-2 rounded-lg text-xs font-semibold bg-black/[0.04] dark:bg-white/[0.06] text-[#111318] dark:text-zinc-200 hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                Show More Voices ({remainingVoices} left)
+              </button>
+            </div>
+          )}
         </section>
       </div>
     </div>

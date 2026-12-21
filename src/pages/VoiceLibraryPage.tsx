@@ -25,12 +25,15 @@ export function VoiceLibraryPage({
   onOpenPremium,
 }: VoiceLibraryPageProps) {
   const [category, setCategory] = useState<'all' | VoiceCategory>('all');
+  const [genderFilter, setGenderFilter] = useState<'all' | 'female' | 'male'>('all');
   const [search, setSearch] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(24);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return VOICE_PERSONAS.filter((v) => {
       if (category !== 'all' && v.category !== category) return false;
+      if (genderFilter !== 'all' && v.gender !== genderFilter) return false;
       if (!q) return true;
       return (
         v.name.toLowerCase().includes(q) ||
@@ -39,7 +42,10 @@ export function VoiceLibraryPage({
         v.badgeLabel.toLowerCase().includes(q)
       );
     });
-  }, [category, search]);
+  }, [category, genderFilter, search]);
+
+  const displayed = filtered.slice(0, visibleLimit);
+  const remaining = Math.max(0, filtered.length - displayed.length);
 
   return (
     <div className="space-y-7 page-enter">
@@ -66,19 +72,43 @@ export function VoiceLibraryPage({
                 Find the Exact Voice You Hear
               </h1>
               <p className="text-sm text-zinc-300 max-w-xl">
-                Preview Male, Female, Kids, Elder, Ultra-Deep, Funny & Emotional performers before recording your script.
+                Teacher, Professional, GF / Romantic, Angry, Funny, Emotional, Kids, Elder, Deep & Horror — preview before recording.
               </p>
             </div>
 
-            <div className="relative w-full sm:w-64 shrink-0">
-              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search artist or mood..."
-                className="w-full h-10 pl-10 pr-3.5 rounded-xl text-xs bg-black/55 border border-white/20 text-white placeholder:text-zinc-400 backdrop-blur-md focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="relative w-full sm:w-56">
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setVisibleLimit(24);
+                  }}
+                  placeholder="Search name or mode..."
+                  className="w-full h-10 pl-10 pr-3.5 rounded-xl text-xs bg-black/55 border border-white/20 text-white placeholder:text-zinc-400 backdrop-blur-md focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              <div className="flex items-center bg-black/50 border border-white/20 p-0.5 rounded-xl shrink-0">
+                {(['all', 'female', 'male'] as const).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => {
+                      setGenderFilter(g);
+                      setVisibleLimit(24);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
+                      genderFilter === g
+                        ? 'bg-amber-500 text-zinc-950'
+                        : 'text-zinc-200 hover:bg-white/10'
+                    }`}
+                  >
+                    {g === 'all' ? 'All' : g === 'female' ? 'Female' : 'Male'}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -93,8 +123,11 @@ export function VoiceLibraryPage({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setCategory(tab.id)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all whitespace-nowrap ${
+                  onClick={() => {
+                    setCategory(tab.id);
+                    setVisibleLimit(24);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all whitespace-nowrap ${
                     active
                       ? 'bg-amber-500 text-zinc-950'
                       : 'bg-white/10 text-zinc-200 hover:bg-white/20 backdrop-blur-sm'
@@ -117,8 +150,9 @@ export function VoiceLibraryPage({
           </p>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((voice) => {
+          {displayed.map((voice) => {
             const isSelected = selectedVoiceId === voice.id;
             const locked = Boolean(voice.isPremium && !isPremium);
             const isPreviewing = previewingVoiceId === voice.id;
@@ -182,7 +216,7 @@ export function VoiceLibraryPage({
                     }}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold text-zinc-950 btn-brand-gradient cursor-pointer whitespace-nowrap"
                   >
-                    <span>{locked ? 'Unlock ₹99' : isSelected ? 'Selected' : 'Use Voice'}</span>
+                    <span>{locked ? 'Unlock ₹20+' : isSelected ? 'Selected' : 'Use Voice'}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -190,6 +224,18 @@ export function VoiceLibraryPage({
             );
           })}
         </div>
+        {remaining > 0 && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((prev) => prev + 36)}
+              className="px-6 py-3 rounded-xl text-sm font-bold border border-black/15 dark:border-white/15 bg-white dark:bg-[#121215] text-[#111318] dark:text-white hover:border-amber-500/60 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
+            >
+              Load More Voices ({remaining} remaining)
+            </button>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

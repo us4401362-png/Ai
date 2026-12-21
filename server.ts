@@ -3,6 +3,7 @@ import express, { type Request, type Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -357,6 +358,113 @@ app.post('/api/write-script', async (req: Request, res: Response) => {
     console.error('Script generation failed:', error);
     res.status(502).json({ error: 'Could not write script right now. Please try again.' });
   }
+});
+
+// 4. Admin Panel Password Gate (server-side only; never exposed in client bundle)
+const ADMIN_AUTH_WINDOW_MS = 5 * 60_000;
+const ADMIN_AUTH_MAX_ATTEMPTS = 8;
+const adminAuthHits = new Map<string, number[]>();
+
+let claimedAdminSalt: string | null = null;
+let claimedAdminHashHex: string | null = null;
+
+function checkAdminAuthRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const recent = (adminAuthHits.get(ip) ?? []).filter((t) => now - t < ADMIN_AUTH_WINDOW_MS);
+  if (recent.length >= ADMIN_AUTH_MAX_ATTEMPTS) {
+    adminAuthHits.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  adminAuthHits.set(ip, recent);
+  return true;
+}
+
+function getEnvAdminPassword(): string {
+  return (process.env.ADMIN_PANEL_PASSWORD || '').trim();
+}
+
+function constantTimeEqualsString(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+app.get('/api/admin/status', (_req: Request, res: Response) => {
+  const envConfigured = getEnvAdminPassword().length > 0;
+  const claimedConfigured = Boolean(claimedAdminSalt && claimedAdminHashHex);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    configured: envConfigured || claimedConfigured,
+    source: envConfigured ? 'env' : claimedConfigured ? 'claimed' : 'none',
+  });
+});
+
+app.post('/api/admin/setup-password', (req: Request, res: Response) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAdminAuthRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Too many attempts. Please wait 5 minutes and try again.' });
+    return;
+  }
+
+  if (getEnvAdminPassword().length > 0 || (claimedAdminSalt && claimedAdminHashHex)) {
+    res.status(409).json({ error: 'Admin password is already set.' });
+    return;
+  }
+
+  const candidate = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+  if (candidate.length < 4 || candidate.length > 128) {
+    res.status(400).json({ error: 'Password must be between 4 and 128 characters.' });
+    return;
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(candidate, salt, 64).toString('hex');
+  claimedAdminSalt = salt;
+  claimedAdminHashHex = hash;
+  adminAuthHits.delete(clientIp);
+
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, configured: true });
+});
+
+app.post('/api/admin/verify-password', (req: Request, res: Response) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAdminAuthRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Too many wrong attempts. Please wait 5 minutes and try again.' });
+    return;
+  }
+
+  const candidate = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+  if (!candidate) {
+    res.status(400).json({ error: 'Please enter the admin password.' });
+    return;
+  }
+
+  const envPassword = getEnvAdminPassword();
+  let valid = false;
+
+  if (envPassword.length > 0) {
+    valid = constantTimeEqualsString(candidate, envPassword);
+  } else if (claimedAdminSalt && claimedAdminHashHex) {
+    const derived = crypto.scryptSync(candidate, claimedAdminSalt, 64);
+    const expected = Buffer.from(claimedAdminHashHex, 'hex');
+    if (derived.length === expected.length) {
+      valid = crypto.timingSafeEqual(derived, expected);
+    }
+  } else {
+    res.status(409).json({ error: 'Admin password is not configured yet.', needsSetup: true });
+    return;
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  if (!valid) {
+    res.status(401).json({ ok: false, error: 'Incorrect admin password.' });
+    return;
+  }
+
+  adminAuthHits.delete(clientIp);
+  res.json({ ok: true });
 });
 
 app.use('/api/*', (_req: Request, res: Response) => {

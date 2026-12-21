@@ -29,6 +29,11 @@
         "isPremium": {
           "type": "boolean"
         },
+        "premiumPlan": {
+          "type": "string",
+          "enum": ["monthly", "lifetime"]
+        },
+        "premiumExpiresAt": { "type": "string", "format": "date-time" },
         "premiumUpdatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -37,7 +42,7 @@
     },
     "SongProject": {
       "title": "SongProject",
-      "description": "Saved SongCraft Studio project containing beat patterns, chords, synth settings, and lyrics.",
+      "description": "Saved VoiceCraft Studio project metadata and scripts.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -80,7 +85,7 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 24000,
-          "description": "Compact serialized track grid, mixer levels, and chord progression."
+          "description": "Compact serialized project settings and dialogue lines."
         },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -103,7 +108,7 @@
     },
     "PremiumRequest": {
       "title": "PremiumRequest",
-      "description": "Manual ₹99 UPI payment verification request awaiting admin approval.",
+      "description": "Manual ₹20 (1-month) or ₹99 (lifetime) UPI payment verification request awaiting admin approval.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -124,6 +129,10 @@
           "maxLength": 80
         },
         "amount": { "type": "integer" },
+        "plan": {
+          "type": "string",
+          "enum": ["monthly", "lifetime"]
+        },
         "upiId": { "type": "string", "minLength": 5, "maxLength": 80 },
         "utr": { "type": "string", "minLength": 6, "maxLength": 40 },
         "status": {
@@ -150,15 +159,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User profile, theme preference, and admin-managed Premium status."
+      "description": "User profile, theme preference, and admin-managed Premium status and optional expiry."
     },
     "/users/{userId}/songs/{songId}": {
       "schema": { "$ref": "#/entities/SongProject" },
-      "description": "Owner-only saved song projects (beats, chords, synth settings, lyrics)."
+      "description": "Owner-only saved VoiceCraft Studio script projects."
     },
     "/premiumRequests/{requestId}": {
       "schema": { "$ref": "#/entities/PremiumRequest" },
-      "description": "₹99 UPI payment requests keyed by user UID; owner creates pending request, admin approves or rejects."
+      "description": "₹20 (1-month) or ₹99 (lifetime) UPI payment requests keyed by user UID; owner creates pending request or renews/upgrades, admin approves or rejects."
     }
   }
 }

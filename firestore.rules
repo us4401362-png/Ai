@@ -52,7 +52,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'displayName', 'email', 'theme', 'isPremium',
-          'premiumUpdatedAt', 'createdAt', 'updatedAt'
+          'premiumPlan', 'premiumExpiresAt', 'premiumUpdatedAt',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == userId
@@ -65,6 +66,8 @@ service cloud.firestore {
         && data.theme is string
         && data.theme in ['dark', 'light']
         && (!('isPremium' in data) || data.isPremium is bool)
+        && (!('premiumPlan' in data) || (data.premiumPlan is string && data.premiumPlan in ['monthly', 'lifetime']))
+        && (!('premiumExpiresAt' in data) || data.premiumExpiresAt is timestamp)
         && (!('premiumUpdatedAt' in data) || data.premiumUpdatedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -120,7 +123,7 @@ service cloud.firestore {
           'utr', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'email', 'displayName', 'amount', 'upiId',
+          'ownerId', 'email', 'displayName', 'amount', 'plan', 'upiId',
           'utr', 'status', 'note', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -132,7 +135,11 @@ service cloud.firestore {
         && data.displayName.size() >= 1
         && data.displayName.size() <= 80
         && data.amount is int
-        && data.amount == 99
+        && (!('plan' in data) || (data.plan is string && data.plan in ['monthly', 'lifetime']))
+        && (
+          (data.amount == 20 && ('plan' in data) && data.plan == 'monthly')
+          || (data.amount == 99 && (!('plan' in data) || data.plan == 'lifetime'))
+        )
         && data.upiId is string
         && data.upiId == 'sudhanshuv135-1@okicici'
         && data.utr is string
@@ -155,6 +162,8 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && incoming().email == request.auth.token.email
         && (!('isPremium' in incoming()) || incoming().isPremium == false)
+        && !('premiumPlan' in incoming())
+        && !('premiumExpiresAt' in incoming())
         && !('premiumUpdatedAt' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -178,10 +187,21 @@ service cloud.firestore {
           && incoming().email == existing().email
           && incoming().createdAt == existing().createdAt
           && incoming().isPremium is bool
+          && (
+            !incoming().isPremium
+            || !('premiumPlan' in incoming())
+            || incoming().premiumPlan == 'lifetime'
+            || (
+              incoming().premiumPlan == 'monthly'
+              && ('premiumExpiresAt' in incoming())
+              && incoming().premiumExpiresAt is timestamp
+              && incoming().premiumExpiresAt > request.time
+            )
+          )
           && incoming().premiumUpdatedAt == request.time
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'isPremium', 'premiumUpdatedAt', 'updatedAt'
+            'isPremium', 'premiumPlan', 'premiumExpiresAt', 'premiumUpdatedAt', 'updatedAt'
           ])
         )
       );
@@ -236,15 +256,23 @@ service cloud.firestore {
       allow update: if isValidId(requestId) && (
         (
           isOwner(requestId)
-          && existing().status == 'rejected'
+          && (
+            existing().status == 'rejected'
+            || (
+              existing().status == 'approved'
+              && ('plan' in existing())
+              && existing().plan == 'monthly'
+            )
+          )
           && isValidPremiumRequest(incoming(), requestId)
           && incoming().ownerId == existing().ownerId
           && incoming().email == existing().email
+          && incoming().upiId == existing().upiId
           && incoming().createdAt == existing().createdAt
           && incoming().status == 'pending'
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'utr', 'note', 'displayName', 'status', 'updatedAt'
+            'utr', 'note', 'displayName', 'amount', 'plan', 'status', 'updatedAt'
           ])
         )
         || (
@@ -254,6 +282,7 @@ service cloud.firestore {
           && incoming().email == existing().email
           && incoming().createdAt == existing().createdAt
           && incoming().amount == existing().amount
+          && incoming().get('plan', 'lifetime') == existing().get('plan', 'lifetime')
           && incoming().upiId == existing().upiId
           && incoming().status in ['pending', 'approved', 'rejected']
           && incoming().updatedAt == request.time

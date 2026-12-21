@@ -128,7 +128,7 @@ export function Header({
             }`}
           >
             <Crown className="w-3.5 h-3.5 shrink-0" />
-            <span>{isPremium ? 'Premium' : '₹99 Pro'}</span>
+            <span>{isPremium ? 'Premium' : '₹20+ Pro'}</span>
           </button>
 
           <button
@@ -224,7 +224,7 @@ export function Header({
               className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-sm font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
             >
               <Crown className="w-4 h-4" />
-              <span>{isPremium ? 'Premium Active' : 'Upgrade to ₹99 Pro'}</span>
+              <span>{isPremium ? 'Premium Active' : 'Upgrade (₹20 / ₹99)'}</span>
             </button>
 
             {!authLoading &&

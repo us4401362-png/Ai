@@ -5,7 +5,12 @@ import { AdminPanel } from './components/AdminPanel';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { PremiumModal } from './components/PremiumModal';
-import { PREMIUM_CONFIG } from './config/premium';
+import {
+  isUserPremiumActive,
+  isUserPremiumExpired,
+  PREMIUM_CONFIG,
+  type PremiumPlanId,
+} from './config/premium';
 import { getVoiceById, STYLE_PRESETS } from './config/voices';
 import { auth, logOut, signInWithGoogle } from './lib/firebase';
 import {
@@ -16,6 +21,7 @@ import {
   saveVoiceProjectToCloud,
   submitPremiumRequest,
   updateUserTheme,
+  type AdminPremiumGrantResult,
   type PremiumRequestRecord,
 } from './lib/firestoreSync';
 import { DialogueStudioPage } from './pages/DialogueStudioPage';
@@ -141,10 +147,27 @@ export function App() {
   const lastSyncedThemeRef = useRef<'dark' | 'light' | null>(null);
 
   // Premium & hidden 5-click Admin Panel state
-  const [isPremium, setIsPremium] = useState(false);
+  const [rawIsPremium, setRawIsPremium] = useState(false);
+  const [premiumPlan, setPremiumPlan] = useState<PremiumPlanId | null>(null);
+  const [premiumExpiresAtMs, setPremiumExpiresAtMs] = useState<number | null>(null);
+  const [expiryTickMs, setExpiryTickMs] = useState<number>(() => Date.now());
+  const expiryNotifiedRef = useRef(false);
   const [myPremiumRequest, setMyPremiumRequest] = useState<PremiumRequestRecord | null>(null);
   const [premiumModalOpen, setPremiumModalOpen] = useState(false);
   const [adminPanelOpen, setAdminPanelOpen] = useState(false);
+
+  const isPremium = isUserPremiumActive(
+    rawIsPremium,
+    premiumPlan,
+    premiumExpiresAtMs,
+    expiryTickMs
+  );
+  const premiumExpired = isUserPremiumExpired(
+    rawIsPremium,
+    premiumPlan,
+    premiumExpiresAtMs,
+    expiryTickMs
+  );
 
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -195,7 +218,10 @@ export function App() {
 
       if (!nextUser) {
         setSavedProjects(readLocalProjects());
-        setIsPremium(false);
+        setRawIsPremium(false);
+        setPremiumPlan(null);
+        setPremiumExpiresAtMs(null);
+        expiryNotifiedRef.current = false;
         setMyPremiumRequest(null);
         setAuthLoading(false);
         return;
@@ -205,7 +231,11 @@ export function App() {
         const profile = await ensureUserProfile(nextUser, readInitialTheme());
         lastSyncedThemeRef.current = profile.theme;
         setTheme(profile.theme);
-        setIsPremium(profile.isPremium);
+        setRawIsPremium(profile.isPremium);
+        setPremiumPlan(profile.premiumPlan ?? null);
+        setPremiumExpiresAtMs(profile.premiumExpiresAtMs ?? null);
+        setExpiryTickMs(Date.now());
+        expiryNotifiedRef.current = false;
         setProfileReadyUid(nextUser.uid);
 
         const [cloudItems, myReq] = await Promise.all([
@@ -241,6 +271,31 @@ export function App() {
       console.error('Theme sync skipped:', err);
     });
   }, [theme, user, profileReadyUid]);
+
+  // Automatic 1-month expiry watcher (checks every 60s without extra Firestore reads)
+  useEffect(() => {
+    if (!rawIsPremium || premiumPlan !== 'monthly' || !premiumExpiresAtMs) return;
+    const now = Date.now();
+    if (premiumExpiresAtMs <= now) {
+      setExpiryTickMs(now);
+      if (!expiryNotifiedRef.current) {
+        expiryNotifiedRef.current = true;
+        showToast('error', 'Your ₹20 1-Month Pass has expired. Renew anytime to unlock Pro voices!');
+      }
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      const tick = Date.now();
+      setExpiryTickMs(tick);
+      if (tick >= premiumExpiresAtMs && !expiryNotifiedRef.current) {
+        expiryNotifiedRef.current = true;
+        showToast('error', 'Your ₹20 1-Month Pass has expired. Renew anytime to unlock Pro voices!');
+      }
+    }, 60_000);
+
+    return () => window.clearInterval(interval);
+  }, [rawIsPremium, premiumPlan, premiumExpiresAtMs, showToast]);
 
   const handleUpdateProject = useCallback((patch: Partial<VoiceProject>) => {
     setProject((prev) => ({
@@ -378,7 +433,7 @@ export function App() {
         const exists = savedProjects.some((i) => i.id === record.id && i.source === 'cloud');
         if (!isPremium && !exists && cloudCount >= PREMIUM_CONFIG.freeMaxCloudSongs) {
           setPremiumModalOpen(true);
-          showToast('error', `Free plan allows ${PREMIUM_CONFIG.freeMaxCloudSongs} cloud scripts. Upgrade to ₹99 Premium for unlimited!`);
+          showToast('error', `Free plan allows ${PREMIUM_CONFIG.freeMaxCloudSongs} cloud scripts. Upgrade (₹20/month or ₹99 lifetime) for unlimited!`);
           return;
         }
         record = await saveVoiceProjectToCloud(user.uid, record);
@@ -434,11 +489,14 @@ export function App() {
   );
 
   const handleSubmitPremiumRequest = useCallback(
-    async (utr: string, note: string) => {
+    async (utr: string, note: string, planId: PremiumPlanId) => {
       if (!user) throw new Error('Please sign in first.');
-      const record = await submitPremiumRequest(user, utr, note);
+      const record = await submitPremiumRequest(user, utr, note, planId);
       setMyPremiumRequest(record);
-      showToast('success', 'Payment request submitted! Waiting for admin approval.');
+      showToast(
+        'success',
+        `${planId === 'monthly' ? '₹20 (1 Month)' : '₹99 (Lifetime)'} payment request submitted! Waiting for admin approval.`
+      );
     },
     [user, showToast]
   );
@@ -450,10 +508,30 @@ export function App() {
         ensureUserProfile(user, theme),
         getMyPremiumRequest(user.uid).catch(() => null),
       ]);
-      setIsPremium(profile.isPremium);
+      const now = Date.now();
+      setRawIsPremium(profile.isPremium);
+      setPremiumPlan(profile.premiumPlan ?? null);
+      setPremiumExpiresAtMs(profile.premiumExpiresAtMs ?? null);
+      setExpiryTickMs(now);
       setMyPremiumRequest(req);
-      if (profile.isPremium) {
+      const active = isUserPremiumActive(
+        profile.isPremium,
+        profile.premiumPlan,
+        profile.premiumExpiresAtMs,
+        now
+      );
+      if (active) {
+        expiryNotifiedRef.current = false;
         showToast('success', 'Premium is now active on your account!');
+      } else if (
+        isUserPremiumExpired(
+          profile.isPremium,
+          profile.premiumPlan,
+          profile.premiumExpiresAtMs,
+          now
+        )
+      ) {
+        showToast('error', 'Your ₹20 1-Month Pass has expired.');
       } else {
         showToast('success', 'Status refreshed — still awaiting admin approval.');
       }
@@ -567,6 +645,9 @@ export function App() {
         onClose={() => setPremiumModalOpen(false)}
         user={user}
         isPremium={isPremium}
+        premiumPlan={premiumPlan}
+        premiumExpiresAtMs={premiumExpiresAtMs}
+        premiumExpired={premiumExpired}
         request={myPremiumRequest}
         onSignIn={handleSignIn}
         onSubmitPayment={handleSubmitPremiumRequest}
@@ -578,7 +659,13 @@ export function App() {
         onClose={() => setAdminPanelOpen(false)}
         user={user}
         onSignIn={handleSignIn}
-        onCurrentUserPremiumChanged={(next) => setIsPremium(next)}
+        onCurrentUserPremiumChanged={(grant: AdminPremiumGrantResult) => {
+          setRawIsPremium(grant.isPremium);
+          setPremiumPlan(grant.premiumPlan);
+          setPremiumExpiresAtMs(grant.premiumExpiresAtMs);
+          setExpiryTickMs(Date.now());
+          expiryNotifiedRef.current = false;
+        }}
       />
 
       {toast && (

@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -9,11 +10,15 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
-  type Timestamp,
 } from 'firebase/firestore';
-import { PREMIUM_CONFIG } from '../config/premium';
+import {
+  PREMIUM_CONFIG,
+  PREMIUM_PLANS,
+  type PremiumPlanId,
+} from '../config/premium';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import type { DialogueLine, SpeechSpeed, VoiceMode, VoiceProject } from '../types';
 
@@ -23,6 +28,8 @@ export interface CloudUserProfile {
   email: string;
   theme: 'dark' | 'light';
   isPremium: boolean;
+  premiumPlan?: PremiumPlanId | null;
+  premiumExpiresAtMs?: number | null;
   createdAtMs?: number;
   updatedAtMs?: number;
 }
@@ -35,12 +42,19 @@ export interface PremiumRequestRecord {
   email: string;
   displayName: string;
   amount: number;
+  plan: PremiumPlanId;
   upiId: string;
   utr: string;
   status: PremiumRequestStatus;
   note?: string;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export interface AdminPremiumGrantResult {
+  isPremium: boolean;
+  premiumPlan: PremiumPlanId | null;
+  premiumExpiresAtMs: number | null;
 }
 
 function sanitizeId(raw: string): string {
@@ -57,16 +71,32 @@ export async function ensureUserProfile(
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      const data = snap.data() as Partial<CloudUserProfile> & {
+      const data = snap.data() as {
+        displayName?: string;
+        email?: string;
+        theme?: string;
+        isPremium?: boolean;
+        premiumPlan?: string;
+        premiumExpiresAt?: Timestamp;
         createdAt?: Timestamp;
         updatedAt?: Timestamp;
       };
+      const isPremium = data.isPremium === true;
+      const premiumPlan: PremiumPlanId | null =
+        data.premiumPlan === 'monthly' || data.premiumPlan === 'lifetime'
+          ? data.premiumPlan
+          : isPremium
+            ? 'lifetime'
+            : null;
+      const premiumExpiresAtMs = data.premiumExpiresAt?.toMillis?.() ?? null;
       return {
         uid: user.uid,
         displayName: (data.displayName || user.displayName || 'Creator').slice(0, 80),
         email: data.email || user.email || '',
         theme: data.theme === 'light' ? 'light' : 'dark',
-        isPremium: data.isPremium === true,
+        isPremium,
+        premiumPlan,
+        premiumExpiresAtMs,
         createdAtMs: data.createdAt?.toMillis?.() ?? 0,
         updatedAtMs: data.updatedAt?.toMillis?.() ?? 0,
       };
@@ -85,7 +115,15 @@ export async function ensureUserProfile(
       updatedAt: serverTimestamp(),
     });
 
-    return { uid: user.uid, displayName, email, theme, isPremium: false };
+    return {
+      uid: user.uid,
+      displayName,
+      email,
+      theme,
+      isPremium: false,
+      premiumPlan: null,
+      premiumExpiresAtMs: null,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -231,15 +269,26 @@ export async function deleteVoiceProjectFromCloud(userId: string, projectId: str
 
 // --- Premium Request Helpers (User Side) ---
 
+function normalizePlanFromDoc(raw: Record<string, unknown>): PremiumPlanId {
+  if (raw.plan === 'monthly' || raw.plan === 'lifetime') return raw.plan;
+  return Number(raw.amount) === PREMIUM_PLANS.monthly.amountInr ? 'monthly' : 'lifetime';
+}
+
 function mapRequestDoc(id: string, raw: Record<string, unknown>): PremiumRequestRecord {
   const createdAt = raw.createdAt as Timestamp | undefined;
   const updatedAt = raw.updatedAt as Timestamp | undefined;
+  const plan = normalizePlanFromDoc(raw);
+  const amount =
+    typeof raw.amount === 'number' && Number.isFinite(raw.amount)
+      ? raw.amount
+      : PREMIUM_PLANS[plan].amountInr;
   return {
     id,
     ownerId: String(raw.ownerId || id),
     email: String(raw.email || ''),
     displayName: String(raw.displayName || 'Creator'),
-    amount: Number(raw.amount || PREMIUM_CONFIG.amountInr),
+    amount,
+    plan,
     upiId: String(raw.upiId || PREMIUM_CONFIG.upiId),
     utr: String(raw.utr || ''),
     status: raw.status === 'approved' || raw.status === 'rejected' ? raw.status : 'pending',
@@ -263,7 +312,8 @@ export async function getMyPremiumRequest(userId: string): Promise<PremiumReques
 export async function submitPremiumRequest(
   user: User,
   utrRaw: string,
-  noteRaw?: string
+  noteRaw?: string,
+  planId: PremiumPlanId = 'monthly'
 ): Promise<PremiumRequestRecord> {
   const path = `premiumRequests/${user.uid}`;
   const ref = doc(db, 'premiumRequests', user.uid);
@@ -271,16 +321,24 @@ export async function submitPremiumRequest(
   const note = (noteRaw || '').trim().slice(0, 200);
   const displayName = (user.displayName || user.email?.split('@')[0] || 'Creator').slice(0, 80);
   const email = (user.email || '').slice(0, 254);
+  const plan = PREMIUM_PLANS[planId];
 
   try {
     const existing = await getDoc(ref);
     if (existing.exists()) {
-      const currentStatus = (existing.data() as { status?: string }).status;
-      if (currentStatus === 'rejected') {
+      const existingData = existing.data() as Record<string, unknown>;
+      const currentStatus = existingData.status;
+      const existingPlan = normalizePlanFromDoc(existingData);
+      const canResubmit =
+        currentStatus === 'rejected' ||
+        (currentStatus === 'approved' && existingPlan === 'monthly');
+      if (canResubmit) {
         await updateDoc(ref, {
           utr,
           note,
           displayName,
+          amount: plan.amountInr,
+          plan: plan.id,
           status: 'pending',
           updatedAt: serverTimestamp(),
         });
@@ -292,7 +350,8 @@ export async function submitPremiumRequest(
         ownerId: user.uid,
         email,
         displayName,
-        amount: PREMIUM_CONFIG.amountInr,
+        amount: plan.amountInr,
+        plan: plan.id,
         upiId: PREMIUM_CONFIG.upiId,
         utr,
         note,
@@ -307,7 +366,8 @@ export async function submitPremiumRequest(
       ownerId: user.uid,
       email,
       displayName,
-      amount: PREMIUM_CONFIG.amountInr,
+      amount: plan.amountInr,
+      plan: plan.id,
       upiId: PREMIUM_CONFIG.upiId,
       utr,
       note,
@@ -332,16 +392,32 @@ export async function adminListAllUsers(): Promise<CloudUserProfile[]> {
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => {
-        const raw = d.data() as Partial<CloudUserProfile> & {
+        const raw = d.data() as {
+          uid?: string;
+          displayName?: string;
+          email?: string;
+          theme?: string;
+          isPremium?: boolean;
+          premiumPlan?: string;
+          premiumExpiresAt?: Timestamp;
           createdAt?: Timestamp;
           updatedAt?: Timestamp;
         };
+        const isPremium = raw.isPremium === true;
+        const premiumPlan: PremiumPlanId | null =
+          raw.premiumPlan === 'monthly' || raw.premiumPlan === 'lifetime'
+            ? raw.premiumPlan
+            : isPremium
+              ? 'lifetime'
+              : null;
         return {
           uid: raw.uid || d.id,
           displayName: raw.displayName || 'Creator',
           email: raw.email || '',
           theme: raw.theme === 'light' ? 'light' : 'dark',
-          isPremium: raw.isPremium === true,
+          isPremium,
+          premiumPlan,
+          premiumExpiresAtMs: raw.premiumExpiresAt?.toMillis?.() ?? null,
           createdAtMs: raw.createdAt?.toMillis?.() ?? 0,
           updatedAtMs: raw.updatedAt?.toMillis?.() ?? 0,
         } satisfies CloudUserProfile;
@@ -365,14 +441,55 @@ export async function adminListPremiumRequests(): Promise<PremiumRequestRecord[]
   }
 }
 
-export async function adminSetUserPremium(userId: string, isPremium: boolean): Promise<void> {
+export async function adminSetUserPremium(
+  userId: string,
+  mode: 'monthly' | 'lifetime' | 'free'
+): Promise<AdminPremiumGrantResult> {
   const path = `users/${userId}`;
   try {
+    if (mode === 'monthly') {
+      const expiresAtMs = Date.now() + PREMIUM_CONFIG.monthlyDurationMs;
+      await updateDoc(doc(db, 'users', userId), {
+        isPremium: true,
+        premiumPlan: 'monthly',
+        premiumExpiresAt: Timestamp.fromMillis(expiresAtMs),
+        premiumUpdatedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        isPremium: true,
+        premiumPlan: 'monthly',
+        premiumExpiresAtMs: expiresAtMs,
+      };
+    }
+
+    if (mode === 'lifetime') {
+      await updateDoc(doc(db, 'users', userId), {
+        isPremium: true,
+        premiumPlan: 'lifetime',
+        premiumExpiresAt: deleteField(),
+        premiumUpdatedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        isPremium: true,
+        premiumPlan: 'lifetime',
+        premiumExpiresAtMs: null,
+      };
+    }
+
     await updateDoc(doc(db, 'users', userId), {
-      isPremium,
+      isPremium: false,
+      premiumPlan: deleteField(),
+      premiumExpiresAt: deleteField(),
       premiumUpdatedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    return {
+      isPremium: false,
+      premiumPlan: null,
+      premiumExpiresAtMs: null,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -381,8 +498,9 @@ export async function adminSetUserPremium(userId: string, isPremium: boolean): P
 export async function adminUpdatePremiumRequestStatus(
   requestId: string,
   status: PremiumRequestStatus,
+  plan: PremiumPlanId,
   note?: string
-): Promise<void> {
+): Promise<AdminPremiumGrantResult> {
   const path = `premiumRequests/${requestId}`;
   try {
     await updateDoc(doc(db, 'premiumRequests', requestId), {
@@ -390,7 +508,7 @@ export async function adminUpdatePremiumRequestStatus(
       ...(note !== undefined ? { note: note.slice(0, 200) } : {}),
       updatedAt: serverTimestamp(),
     });
-    await adminSetUserPremium(requestId, status === 'approved');
+    return await adminSetUserPremium(requestId, status === 'approved' ? plan : 'free');
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
