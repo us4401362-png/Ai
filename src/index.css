@@ -1,0 +1,146 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html {
+    font-family: var(--font-body);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  body {
+    @apply bg-[#f6f5f2] text-[#111318] dark:bg-[#09090b] dark:text-[#f4f4f5] antialiased selection:bg-amber-500/30 selection:text-amber-950 dark:selection:text-amber-100;
+    transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/* Editorial audio-studio canvas backdrop: warm bone (light) / obsidian booth (dark) */
+.app-ambient-bg {
+  background-color: #f6f5f2;
+  background-image:
+    radial-gradient(ellipse 65% 40% at 15% 0%, rgba(217, 119, 6, 0.08), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 88% 12%, rgba(17, 19, 24, 0.04), transparent 55%);
+}
+
+.dark .app-ambient-bg {
+  background-color: #09090b;
+  background-image:
+    radial-gradient(ellipse 60% 42% at 12% 0%, rgba(245, 158, 11, 0.11), transparent 60%),
+    radial-gradient(ellipse 48% 36% at 88% 8%, rgba(234, 88, 12, 0.07), transparent 58%);
+}
+
+/* Single-elevation studio rack surface */
+.glass-panel {
+  background: #ffffff;
+  border: 1px solid rgba(17, 19, 24, 0.09);
+  box-shadow: 0 12px 32px -22px rgba(17, 19, 24, 0.16);
+}
+
+.dark .glass-panel {
+  background: #121215;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 22px 50px -28px rgba(0, 0, 0, 0.8);
+}
+
+/* Subtle metallic accent headline text */
+.hero-gradient-text {
+  background: linear-gradient(100deg, #fbbf24 0%, #f59e0b 48%, #fb923c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Primary action: warm studio brass-amber */
+.btn-brand-gradient {
+  background: linear-gradient(100deg, #f59e0b 0%, #d97706 60%, #ea580c 100%);
+  box-shadow: 0 10px 26px -10px rgba(245, 158, 11, 0.55);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-brand-gradient:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px -10px rgba(245, 158, 11, 0.65);
+}
+
+.btn-brand-gradient:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Active control surface */
+.btn-nav-gradient {
+  background: linear-gradient(100deg, #18181b 0%, #27272a 100%);
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.35);
+}
+
+.dark .btn-nav-gradient {
+  background: linear-gradient(100deg, #f59e0b 0%, #d97706 100%);
+  color: #09090b !important;
+  box-shadow: 0 6px 18px -6px rgba(245, 158, 11, 0.5);
+}
+
+/* Download WAV semantic emerald CTA */
+.btn-download-green {
+  background: linear-gradient(100deg, #10b981 0%, #059669 100%);
+  box-shadow: 0 10px 24px -10px rgba(16, 185, 129, 0.5);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-download-green:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+
+.btn-download-green:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Subtle custom scrollbars for voice racks */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 999px;
+}
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.55);
+}
+
+/* Smooth page enter */
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageFadeIn 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

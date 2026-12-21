@@ -1,0 +1,9 @@
+name = "background-remover-pro"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"
+
+[vars]
+VITE_ADSENSE_ENABLED = "false"
+
+# Add REMOVE_BG_API_KEY as an encrypted Secret in the Cloudflare Pages dashboard
+# under Settings -> Environment variables (never commit real API keys here).

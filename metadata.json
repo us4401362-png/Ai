@@ -1,0 +1,6 @@
+{
+  "name": "Background Remover Pro",
+  "description": "AI-powered background remover with local Browser AI privacy mode, optional Cloud AI Remove.bg integration, before/after comparison, batch processing, and PNG editing tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

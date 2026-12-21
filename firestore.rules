@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email in [
+          'sudhanshuv135@gmail.com',
+          'gamevibe.9533@gmail.com'
+        ];
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'theme', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'theme', 'isPremium',
+          'premiumUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.theme is string
+        && data.theme in ['dark', 'light']
+        && (!('isPremium' in data) || data.isPremium is bool)
+        && (!('premiumUpdatedAt' in data) || data.premiumUpdatedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSongProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'genre', 'bpm', 'swing', 'musicalKey',
+          'scale', 'synthPreset', 'bars', 'lyrics', 'songDataJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'genre', 'bpm', 'swing', 'musicalKey',
+          'scale', 'synthPreset', 'bars', 'lyrics', 'songDataJson',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.genre is string
+        && data.genre.size() >= 1
+        && data.genre.size() <= 40
+        && data.bpm is int
+        && data.bpm >= 60
+        && data.bpm <= 180
+        && data.swing is number
+        && data.swing >= 0
+        && data.swing <= 0.45
+        && data.musicalKey is string
+        && data.musicalKey in ['C', 'D', 'E', 'F', 'G', 'A', 'B']
+        && data.scale is string
+        && data.scale in ['major', 'minor', 'harmonic_minor', 'pentatonic']
+        && data.synthPreset is string
+        && data.synthPreset in ['warm_pad', 'electric_keys', 'pluck_lead', 'soft_bell']
+        && data.bars is int
+        && data.bars >= 1
+        && data.bars <= 8
+        && data.lyrics is string
+        && data.lyrics.size() <= 6000
+        && data.songDataJson is string
+        && data.songDataJson.size() >= 2
+        && data.songDataJson.size() <= 24000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPremiumRequest(data, requestId) {
+      return data.keys().hasAll([
+          'ownerId', 'email', 'displayName', 'amount', 'upiId',
+          'utr', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'email', 'displayName', 'amount', 'upiId',
+          'utr', 'status', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == requestId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.amount is int
+        && data.amount == 99
+        && data.upiId is string
+        && data.upiId == 'sudhanshuv135-1@okicici'
+        && data.utr is string
+        && data.utr.size() >= 6
+        && data.utr.size() <= 40
+        && data.status is string
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && (!('isPremium' in incoming()) || incoming().isPremium == false)
+        && !('premiumUpdatedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) && (
+        (
+          isOwner(userId)
+          && isValidUserProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'theme', 'updatedAt'
+          ])
+        )
+        || (
+          isAdmin()
+          && isValidUserProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().isPremium is bool
+          && incoming().premiumUpdatedAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'isPremium', 'premiumUpdatedAt', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if false;
+
+      match /songs/{songId} {
+        allow get: if isValidId(userId) && isValidId(songId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(songId)
+          && isOwner(userId)
+          && isValidSongProject(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(songId)
+          && isOwner(userId)
+          && isValidSongProject(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'genre', 'bpm', 'swing', 'musicalKey', 'scale',
+            'synthPreset', 'bars', 'lyrics', 'songDataJson', 'updatedAt'
+          ])
+          && hasParentUser(userId);
+
+        allow delete: if isValidId(userId)
+          && isValidId(songId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /premiumRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isOwner(requestId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(requestId)
+        && isOwner(requestId)
+        && isValidPremiumRequest(incoming(), requestId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(requestId) && (
+        (
+          isOwner(requestId)
+          && existing().status == 'rejected'
+          && isValidPremiumRequest(incoming(), requestId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().status == 'pending'
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'utr', 'note', 'displayName', 'status', 'updatedAt'
+          ])
+        )
+        || (
+          isAdmin()
+          && isValidPremiumRequest(incoming(), requestId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().amount == existing().amount
+          && incoming().upiId == existing().upiId
+          && incoming().status in ['pending', 'approved', 'rejected']
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'note', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+  }
+}
